@@ -1,0 +1,8 @@
+newmtl ceramic_Mat
+Kd 1 1 1
+map_Kd ceramic_Mat.png
+
+newmtl decor_Mat
+Kd 1 1 1
+map_Kd decor_Mat.png
+

@@ -1,0 +1,4 @@
+newmtl m_cake
+Kd 1 1 1
+map_Kd m_cake.png
+

@@ -1,0 +1,4 @@
+newmtl box_Mat
+Kd 1 1 1
+map_Kd box_Mat.png
+

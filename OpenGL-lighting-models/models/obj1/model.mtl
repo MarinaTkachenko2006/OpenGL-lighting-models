@@ -1,0 +1,4 @@
+newmtl dining_table
+Kd 1 1 1
+map_Kd dining_table.png
+
