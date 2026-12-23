@@ -72,7 +72,27 @@
       <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
     </ImportGroup>
 
-  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="UserMacros">
+    <ThirdParty>$(MSBuildProjectDirectory)\..\..\gtl10\third_party</ThirdParty>
+    <GlewLibDir Condition="'$(Platform)'=='x64'">$(ThirdParty)\glew\lib\Release\x64</GlewLibDir>
+    <GlewLibDir Condition="'$(Platform)'=='Win32'">$(ThirdParty)\glew\lib\Release\Win32</GlewLibDir>
+    <GlewBinDir Condition="'$(Platform)'=='x64'">$(ThirdParty)\glew\bin\Release\x64</GlewBinDir>
+    <GlewBinDir Condition="'$(Platform)'=='Win32'">$(ThirdParty)\glew\bin\Release\Win32</GlewBinDir>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <OutDir>$(ProjectDir)$(Platform)\$(Configuration)\</OutDir>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(ThirdParty)\SFML\include;$(ThirdParty)\glew\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(ThirdParty)\SFML\lib;$(GlewLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
 
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
@@ -119,7 +139,11 @@
     <Link>
       <SubSystem>Console</SubSystem>
        <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>sfml-graphics-d.lib;sfml-window-d.lib;sfml-system-d.lib;glew32.lib;opengl32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <PostBuildEvent>
+      <Command>xcopy /Y /D "$(ThirdParty)\SFML\bin\sfml-graphics-d-3.dll" "$(OutDir)" &amp;&amp; xcopy /Y /D "$(ThirdParty)\SFML\bin\sfml-window-d-3.dll" "$(OutDir)" &amp;&amp; xcopy /Y /D "$(ThirdParty)\SFML\bin\sfml-system-d-3.dll" "$(OutDir)" &amp;&amp; xcopy /Y /D "$(GlewBinDir)\glew32.dll" "$(OutDir)"</Command>
+    </PostBuildEvent>
     <Manifest>
        <EnableSegmentHeap>true</EnableSegmentHeap>
     </Manifest>
@@ -143,7 +167,12 @@
     </Manifest>
   </ItemDefinitionGroup>
 
-  <ItemGroup></ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="main.cpp" />
+    <ClCompile Include="objloader.cpp" />
+    <ClInclude Include="math3d.h" />
+    <ClInclude Include="objloader.h" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

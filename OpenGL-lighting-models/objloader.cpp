@@ -5,6 +5,7 @@
 #include <sstream>
 #include <cstddef>
 #include <algorithm>
+#include <cmath>
 
 // Извлечь путь к текстуре из строки map_Kd / map_Ka
 static std::string extractMapPath(const std::string& line) {
@@ -205,7 +206,8 @@ Mesh loadOBJ(const std::string& filename,
                         v.nx = n.x; v.ny = n.y; v.nz = n.z;
                     }
                     else {
-                        v.nx = 0.0f; v.ny = 1.0f; v.nz = 0.0f;
+                        // Нормали полигона посчитаем после сборки треугольников
+                        v.nx = 0.0f; v.ny = 0.0f; v.nz = 0.0f;
                     }
 
                     sm.vertices.push_back(v);
@@ -225,6 +227,35 @@ Mesh loadOBJ(const std::string& filename,
             sm.texture = loadTextureFromFile(texPath);
         }
         mesh.submeshes.push_back(std::move(sm));
+    }
+
+    // Если в OBJ нет vn, освещение всё равно должно учитывать нормали полигонов
+    if (normals.empty()) {
+        for (auto& sm : mesh.submeshes) {
+            for (size_t i = 0; i + 2 < sm.vertices.size(); i += 3) {
+                const Vertex& a = sm.vertices[i];
+                const Vertex& b = sm.vertices[i + 1];
+                const Vertex& c = sm.vertices[i + 2];
+                float e1x = b.x - a.x, e1y = b.y - a.y, e1z = b.z - a.z;
+                float e2x = c.x - a.x, e2y = c.y - a.y, e2z = c.z - a.z;
+                float nx = e1y * e2z - e1z * e2y;
+                float ny = e1z * e2x - e1x * e2z;
+                float nz = e1x * e2y - e1y * e2x;
+                float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+                if (len > 1e-8f) {
+                    nx /= len; ny /= len; nz /= len;
+                }
+                else {
+                    nx = 0.0f; ny = 1.0f; nz = 0.0f;
+                }
+                for (int k = 0; k < 3; ++k) {
+                    sm.vertices[i + k].nx = nx;
+                    sm.vertices[i + k].ny = ny;
+                    sm.vertices[i + k].nz = nz;
+                }
+            }
+        }
+        std::cout << filename << ": нормали полигонов вычислены по геометрии" << std::endl;
     }
 
     // Центрирование модели: вычитаем центр, считаем габарит

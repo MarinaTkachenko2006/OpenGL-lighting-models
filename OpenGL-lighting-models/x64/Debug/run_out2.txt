@@ -1,0 +1,31 @@
+vertex shader
+fragment shader
+MTL models/obj1/model.mtl: материалов = 1
+[TEX] Загружена: 'models/obj1/dining_table.png'
+models/obj1/model.obj: подмешей = 1, center = (5.96046e-08, -8.9556e-06, 2.86698e-05), extent = 2.00199
+MTL models/obj2/model.mtl: материалов = 1
+[TEX] Загружена: 'models/obj2/box_Mat.png'
+models/obj2/model.obj: подмешей = 1, center = (0, 0, 0), extent = 53.5993
+MTL models/obj3/FV2G8ZLZB80FXTTI15KUJH1C0.mtl: материалов = 1
+[TEX] Загружена: 'models/obj3/texture.jpg'
+models/obj3/model.obj: нормали полигонов вычислены по геометрии
+models/obj3/model.obj: подмешей = 1, center = (0, 0, 0), extent = 2.5
+MTL models/obj4/model.mtl: материалов = 2
+[TEX] Загружена: 'models/obj4/ceramic_Mat.png'
+[TEX] Загружена: 'models/obj4/decor_Mat.png'
+models/obj4/model.obj: подмешей = 2, center = (0, 0, 0), extent = 0.304917
+MTL models/obj5/model.mtl: материалов = 1
+[TEX] Загружена: 'models/obj5/m_cake.png'
+models/obj5/model.obj: подмешей = 1, center = (0, 8.24034e-06, 0), extent = 0.848262
+Модели освещения объектов:
+  obj1 стол  — Phong
+  obj2       — Toon Shading
+  obj3       — Toon Shading
+  obj4       — Phong
+  obj5       — Toon Shading
+Направленный источник света:
+  J/L — направление влево/вправо
+  I/K — направление вверх/вниз
+  U/O — интенсивность меньше/больше
+  G   — включить/выключить
+Направленный свет: вкл, интенсивность = 0.85, направление лучей = (-0.55667, -0.766044, -0.321394)

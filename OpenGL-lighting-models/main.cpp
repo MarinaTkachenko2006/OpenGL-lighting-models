@@ -5,6 +5,8 @@
 #include <vector>
 #include <cmath>
 #include <cstring>
+#include <algorithm>
+#include <optional>
 
 #include "math3d.h"
 #include "objloader.h"
@@ -25,6 +27,54 @@ const Vec3 OBJECT_POS[5] = {
 };
 
 const Vec3 LIGHT_POS = Vec3(-0.5f, 2.5f, 2.0f);
+
+enum ShadingModel {
+    SHADE_PHONG = 0,
+    SHADE_TOON  = 1
+};
+
+// У каждого объекта своя модель освещения. Phong уже был в сцене, Toon добавляется отдельно.
+const int OBJECT_SHADING[5] = {
+    SHADE_PHONG, // стол
+    SHADE_TOON,
+    SHADE_TOON,
+    SHADE_PHONG,
+    SHADE_TOON
+};
+
+// Направленный (глобальный) источник: лучи параллельны, положения нет.
+struct DirLightState {
+    float yaw = 40.0f;       // горизонтальный угол направления лучей, градусы
+    float pitch = -50.0f;    // вертикальный угол; отрицательный pitch светит сверху вниз
+    float intensity = 0.85f;
+    bool enabled = true;
+};
+
+DirLightState gDirLight;
+
+Vec3 dirLightRayDirection() {
+    const float DEG = 3.14159265f / 180.0f;
+    float yaw = gDirLight.yaw * DEG;
+    float pitch = gDirLight.pitch * DEG;
+    Vec3 d;
+    d.x = std::cos(pitch) * std::sin(yaw);
+    d.y = std::sin(pitch);
+    d.z = std::cos(pitch) * std::cos(yaw);
+    float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (len > 1e-8f) {
+        d.x /= len; d.y /= len; d.z /= len;
+    }
+    return d;
+}
+
+void printDirLightState() {
+    Vec3 d = dirLightRayDirection();
+    std::cout << "Направленный свет: "
+        << (gDirLight.enabled ? "вкл" : "выкл")
+        << ", интенсивность = " << gDirLight.intensity
+        << ", направление лучей = (" << d.x << ", " << d.y << ", " << d.z << ")"
+        << std::endl;
+}
 
 
 
@@ -93,6 +143,14 @@ uniform struct PointLight {
     vec3 attenuation;
 } light;
 
+uniform struct DirLight {
+    vec3 direction;   // направление лучей: от источника к сцене
+    vec4 ambient;
+    vec4 diffuse;
+    vec4 specular;
+    float intensity;
+} dirLight;
+
 uniform struct Material {
     sampler2D texture;
     vec4 ambient;
@@ -102,6 +160,8 @@ uniform struct Material {
     float shininess;
 } material;
 
+uniform int shadingModel; // 0 = Phong, 1 = Toon
+
 in Vertex {
     vec2 texcoord;
     vec3 normal;
@@ -110,34 +170,89 @@ in Vertex {
     float distance;
 } Vert;
 
+float toonBand(float value) {
+    if (value > 0.75) return 1.00;
+    if (value > 0.45) return 0.62;
+    if (value > 0.18) return 0.34;
+    return 0.14;
+}
+
 void main(void) {
-    // нормализация после интерполяции
+    // нормализация после интерполяции: учитываются нормали полигонов
     vec3 normal  = normalize(Vert.normal);
     vec3 lightDir = normalize(Vert.lightDir);
     vec3 viewDir  = normalize(Vert.viewDir);
+    vec3 dirToLight = normalize(-dirLight.direction);
 
-    // коэффициент затухания
+    // коэффициент затухания точечного источника
     float attenuation = 1.0 / (light.attenuation[0]
                              + light.attenuation[1] * Vert.distance
                              + light.attenuation[2] * Vert.distance * Vert.distance);
 
-    // собственное свечение материала
-    color = material.emission;
+    vec4 tex = texture(material.texture, Vert.texcoord);
 
-    // фоновое освещение
-    color += material.ambient * light.ambient * attenuation;
+    if (shadingModel == 1) {
+        // Toon Shading: дискретные уровни яркости вместо плавного градиента
+        float diffuseSum = 0.0;
+        float specSum = 0.0;
 
-    // рассеянный свет
-    float Ndot = max(dot(normal, lightDir), 0.0);
-    color += material.diffuse * light.diffuse * Ndot * attenuation;
+        float NdotPoint = max(dot(normal, lightDir), 0.0);
+        diffuseSum += NdotPoint * attenuation;
+        float pointSpec = max(pow(dot(reflect(-lightDir, normal), viewDir),
+                                  material.shininess), 0.0);
+        specSum = max(specSum, pointSpec * attenuation);
 
-    // отражённый свет (Фонг)
-    float RdotVpow = max(pow(dot(reflect(-lightDir, normal), viewDir),
-                             material.shininess), 0.0);
-    color += material.specular * light.specular * RdotVpow * attenuation;
+        if (dirLight.intensity > 0.0) {
+            float NdotDir = max(dot(normal, dirToLight), 0.0);
+            diffuseSum += NdotDir * dirLight.intensity;
+            float dirSpec = max(pow(dot(reflect(-dirToLight, normal), viewDir),
+                                    material.shininess), 0.0);
+            specSum = max(specSum, dirSpec * dirLight.intensity);
+        }
 
-    // учёт текстуры
-    color *= texture(material.texture, Vert.texcoord);
+        float band = toonBand(clamp(diffuseSum, 0.0, 1.0));
+        float specBand = specSum > 0.35 ? 1.0 : 0.0;
+
+        color = material.emission;
+        color += material.ambient * light.ambient * 0.85;
+        color += material.diffuse * light.diffuse * band;
+        color += material.specular * light.specular * specBand * 0.55;
+        color *= tex;
+
+        // контур по силуэту: типичный признак toon-затенения
+        float rim = max(dot(normal, viewDir), 0.0);
+        if (rim < 0.28)
+            color.rgb *= 0.22;
+    }
+    else {
+        // собственное свечение материала
+        color = material.emission;
+
+        // фоновое освещение
+        color += material.ambient * light.ambient * attenuation;
+
+        // рассеянный свет
+        float Ndot = max(dot(normal, lightDir), 0.0);
+        color += material.diffuse * light.diffuse * Ndot * attenuation;
+
+        // отражённый свет (Фонг)
+        float RdotVpow = max(pow(dot(reflect(-lightDir, normal), viewDir),
+                                 material.shininess), 0.0);
+        color += material.specular * light.specular * RdotVpow * attenuation;
+
+        // направленный источник: без затухания, лучи параллельны
+        if (dirLight.intensity > 0.0) {
+            color += material.ambient * dirLight.ambient * dirLight.intensity;
+            float NdotDir = max(dot(normal, dirToLight), 0.0);
+            color += material.diffuse * dirLight.diffuse * NdotDir * dirLight.intensity;
+            float dirSpec = max(pow(dot(reflect(-dirToLight, normal), viewDir),
+                                    material.shininess), 0.0);
+            color += material.specular * dirLight.specular * dirSpec * dirLight.intensity;
+        }
+
+        // учёт текстуры
+        color *= tex;
+    }
 }
 )";
 
@@ -411,7 +526,7 @@ void drawMesh(const Mesh& mesh,
     const Mat4& model, const Mat4& viewProjection,
     const Vec3& viewPosition,
     const Vec3& lightPos, const Vec3& tint,
-    float aspect)
+    float aspect, int shadingModel)
 {
     Mat3 normalMat = mat3InverseTranspose(mat3FromMat4(model));
 
@@ -431,6 +546,16 @@ void drawMesh(const Mesh& mesh,
     glUniform4f(glGetUniformLocation(Program, "light.specular"), 1.00f, 1.00f, 1.00f, 1.0f);
     glUniform3f(glGetUniformLocation(Program, "light.attenuation"),
         1.0f, 0.09f, 0.032f);
+
+    Vec3 rayDir = dirLightRayDirection();
+    float dirIntensity = gDirLight.enabled ? gDirLight.intensity : 0.0f;
+    glUniform3f(glGetUniformLocation(Program, "dirLight.direction"),
+        rayDir.x, rayDir.y, rayDir.z);
+    glUniform4f(glGetUniformLocation(Program, "dirLight.ambient"), 0.12f, 0.12f, 0.14f, 1.0f);
+    glUniform4f(glGetUniformLocation(Program, "dirLight.diffuse"), 1.00f, 0.96f, 0.88f, 1.0f);
+    glUniform4f(glGetUniformLocation(Program, "dirLight.specular"), 1.00f, 0.98f, 0.92f, 1.0f);
+    glUniform1f(glGetUniformLocation(Program, "dirLight.intensity"), dirIntensity);
+    glUniform1i(glGetUniformLocation(Program, "shadingModel"), shadingModel);
 
     glUniform4f(glGetUniformLocation(Program, "material.ambient"),
         tint.x * 0.3f, tint.y * 0.3f, tint.z * 0.3f, 1.0f);
@@ -497,7 +622,8 @@ void Draw(int width, int height) {
                 OBJECT_POS[i].z),
                 mat4Scale(BASE_SCALE[i])));
 
-        drawMesh(meshes[i], model, viewProj, eye, lightPos, tints[i], aspect);
+        drawMesh(meshes[i], model, viewProj, eye, lightPos, tints[i], aspect,
+            OBJECT_SHADING[i]);
     }
 
     glUseProgram(0);
@@ -520,7 +646,7 @@ int main() {
 
     sf::Window window(
         sf::VideoMode({ 800, 600 }),
-        "OpenGL OBJ + MTL + Phong point light (lecture, mat4)",
+        "OpenGL lighting: point + directional, Phong + Toon",
         sf::Style::Default,
         sf::State::Windowed,
         settings
@@ -532,12 +658,57 @@ int main() {
 
     Init();
 
+    std::cout << "Модели освещения объектов:\n"
+        << "  obj1 стол  — Phong\n"
+        << "  obj2       — Toon Shading\n"
+        << "  obj3       — Toon Shading\n"
+        << "  obj4       — Phong\n"
+        << "  obj5       — Toon Shading\n";
+    std::cout << "Направленный источник света:\n"
+        << "  J/L — направление влево/вправо\n"
+        << "  I/K — направление вверх/вниз\n"
+        << "  U/O — интенсивность меньше/больше\n"
+        << "  G   — включить/выключить\n";
+    printDirLightState();
+
+    sf::Clock clock;
+    float time = 0.0f;
+    float lastPrint = -1.0f;
+
     while (window.isOpen()) {
         while (const std::optional event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>())
                 window.close();
             else if (const auto* resized = event->getIf<sf::Event::Resized>())
                 glViewport(0, 0, resized->size.x, resized->size.y);
+            else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
+                if (key->code == sf::Keyboard::Key::G) {
+                    gDirLight.enabled = !gDirLight.enabled;
+                    printDirLightState();
+                }
+            }
+        }
+
+        float dt = clock.restart().asSeconds();
+        time += dt;
+        using Key = sf::Keyboard::Key;
+        const float turn = 55.0f * dt;
+        const float intensityStep = 0.7f * dt;
+        bool changed = false;
+
+        if (sf::Keyboard::isKeyPressed(Key::J)) { gDirLight.yaw -= turn; changed = true; }
+        if (sf::Keyboard::isKeyPressed(Key::L)) { gDirLight.yaw += turn; changed = true; }
+        if (sf::Keyboard::isKeyPressed(Key::I)) { gDirLight.pitch += turn; changed = true; }
+        if (sf::Keyboard::isKeyPressed(Key::K)) { gDirLight.pitch -= turn; changed = true; }
+        if (sf::Keyboard::isKeyPressed(Key::U)) { gDirLight.intensity -= intensityStep; changed = true; }
+        if (sf::Keyboard::isKeyPressed(Key::O)) { gDirLight.intensity += intensityStep; changed = true; }
+
+        gDirLight.pitch = std::clamp(gDirLight.pitch, -89.0f, 89.0f);
+        gDirLight.intensity = std::clamp(gDirLight.intensity, 0.0f, 2.5f);
+
+        if (changed && time - lastPrint > 0.20f) {
+            printDirLightState();
+            lastPrint = time;
         }
 
         auto sz = window.getSize();
